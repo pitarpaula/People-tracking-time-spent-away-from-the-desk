@@ -1,25 +1,3 @@
-"""
-People tracking in video sequences: cat timp sunt oamenii plecati de la birou.
-
-Pentru fiecare persoana urmarita (definita in desks.json prin zona ei de birou):
-  - VERDE  : persoana este la birou (dreptunghi verde pe persoana)
-  - ROSU   : persoana a plecat de la birou, dar este inca in cadru (dreptunghi rosu pe persoana)
-  - GALBEN : persoana nu mai este in cadru (dreptunghi galben pe zona biroului)
-Timpul de absenta se cronometreaza si se salveaza in CSV + grafic timeline.
-
-Pipeline:
-  1. Detectie persoane: YOLO11 (clasa "person").
-  2. Tracking multi-obiect: BoT-SORT (ID persistent intre cadre).
-  3. Compensarea miscarii camerei: omografie SIFT + RANSAC fata de cadrul de referinta,
-     folosita pentru a muta zonele de birou odata cu camera.
-  4. Asociere persoana <-> birou: suprapunere detectie-zona birou + similaritate de aspect.
-     Un birou gol la inceput isi "adopta" proprietarul cand cineva sta stabil pe el.
-  5. Re-identificare (histograma HSV) cand persoana reapare cu alt ID de track.
-  6. Masina de stari cu debounce + cronometru.
-
-Procesam un cadru din `--stride` si refolosim adnotarile pentru cele sarite.
-Toti parametrii de timp sunt in secunde de video, independenti de fps si de stride.
-"""
 import argparse
 import csv
 import json
@@ -42,7 +20,6 @@ AT_DESK, AWAY, GONE ="LA BIROU", "PLECAT", "IN AFARA CADRULUI"
 STATE_COLOR = {AT_DESK: GREEN, AWAY: RED, GONE: YELLOW}
 
 
-# ----------------------------------------------------------------------------- utilitare
 def iou(a, b):
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
@@ -52,7 +29,6 @@ def iou(a, b):
 
 
 def seat_overlap(det, seat):
-    """Cat din zona mai mica e acoperita (tolerant la postura: aplecat, ridicat partial)."""
     x1, y1 = max(det[0], seat[0]), max(det[1], seat[1])
     x2, y2 = min(det[2], seat[2]), min(det[3], seat[3])
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
@@ -66,7 +42,6 @@ def center(b):
 
 
 def plausible(p, box, uidx, args):
-    """Persoana nu se poate teleporta: deplasarea trebuie sa fie compatibila cu timpul scurs."""
     if p.box is None:
         return False
     (x0, y0), (x1, y1) = center(p.box), center(box)
@@ -75,7 +50,6 @@ def plausible(p, box, uidx, args):
 
 
 def project_box(box, H):
-    """Proiecteaza un dreptunghi din cadrul de referinta in cadrul curent."""
     x1, y1, x2, y2 = box
     pts = np.float32([[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).reshape(-1, 1, 2)
     p = cv2.perspectiveTransform(pts, H).reshape(-1, 2)
@@ -83,10 +57,6 @@ def project_box(box, H):
 
 
 def appearance(frame, box, stripes=4):
-    """Descriptor de aspect pe benzi orizontale (cap / trunchi / sold / picioare).
-    Pentru fiecare banda: histograma Hue-Saturation + histograma de luminozitate (V).
-    Pastreaza si informatia spatiala (ex. maneci galbene sus, pantaloni negri jos),
-    spre deosebire de o singura histograma pe toata persoana."""
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = [int(v) for v in box]
     x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
@@ -106,7 +76,6 @@ def appearance(frame, box, stripes=4):
 
 
 def gray_patch(frame, box, size=(24, 32)):
-    """Patch mic, in tonuri de gri, al zonei (pentru comparatie pixel cu pixel)."""
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = [int(v) for v in box]
     x1, y1, x2, y2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
@@ -119,15 +88,12 @@ def gray_patch(frame, box, size=(24, 32)):
 
 
 def similarity(gallery, d):
-    """Similaritatea maxima intre descriptor si galeria de aspecte ale persoanei (0..1)."""
     if d is None or not gallery:
         return 0.0
     return float(max(g @ d for g in gallery))
 
 
 class CameraMotion:
-    """Estimeaza omografia cadru_referinta -> cadru_curent (camera se misca lent)."""
-
     def __init__(self, ref_frame, scale=None):
         # SIFT pe ~960px latime: destul de rapid la 1080p, fara sa micsoram video-urile mici
         self.scale = scale or min(1.0, 960 / ref_frame.shape[1])
@@ -159,7 +125,6 @@ class CameraMotion:
         return self.H
 
 
-# ----------------------------------------------------------------------------- persoana
 class Person:
     def __init__(self, name, seat_ref, hidden=False):
         self.name = name
@@ -187,8 +152,6 @@ class Person:
         self.timeline = []             # (t, stare)
 
     def is_not_me(self, d, same_look=0.85):
-        """Track-ul a fost vazut simultan cu persoana? Daca intre timp arata altfel,
-        trackerul a facut un ID switch si constrangerea nu se mai aplica."""
         other = self.not_me.get(d[0])
         if other is None:
             return False
@@ -197,8 +160,6 @@ class Person:
         return float(other @ d[2]) >= same_look
 
     def update_hist(self, d, sim, src="", min_sim=0.90, size=20):
-        """Adauga un aspect nou in galerie doar cand suntem siguri ca e persoana noastra.
-        Referinta initiala ramane mereu (galeria nu poate 'deriva' spre alta persoana)."""
         if d is None or sim < min_sim or similarity(self.hist, d) > 0.97:   # nesigur sau redundant
             return
         self.hist.append(d)
@@ -216,7 +177,6 @@ class Person:
         return self.away_total + (t - self.away_start if self.away_start is not None else 0.0)
 
 
-# ----------------------------------------------------------------------------- desen
 def draw_box(img, box, color, label, thick=3):
     x1, y1, x2, y2 = [int(v) for v in box]
     cv2.rectangle(img, (x1, y1), (x2, y2), color, thick)
@@ -242,7 +202,6 @@ def draw_hud(img, people, t):
         cv2.putText(img, txt, (48, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, WHITE, 1, cv2.LINE_AA)
 
 
-# ----------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--video", default=None, help="implicit: singurul .mp4 din folder")
@@ -374,7 +333,6 @@ def main():
                 p.seat = project_box(p.seat_ref, Hm)
 
             def on_seat(d, s):
-                """Detectia acopera locul si e centrata pe el (nu doar il atinge)."""
                 cx, cy = center(d[1])
                 mx, my = 0.25 * (s[2] - s[0]), 0.25 * (s[3] - s[1])   # toleranta la erori de omografie
                 return seat_overlap(d[1], s) >= args.seat_overlap and \
@@ -474,9 +432,6 @@ def main():
                     hold = None
                     if found is None and p.state == AT_DESK and p.desk_patch is not None \
                             and t - p.desk_t <= args.hold_max and p.desk_box[3] - p.desk_box[1] >= 30:
-                        # (doar pentru cutii destul de mari: pe cateva zeci de pixeli comparatia nu e sigura)
-                        # detectorul a ratat persoana (ex. ascunsa de monitor), dar camera e fixa:
-                        # daca zona arata la fel ca ultima data cand era la birou, e tot acolo
                         g = gray_patch(frame, p.desk_box)
                         hold = float(g.ravel() @ p.desk_patch.ravel()) if g is not None else 0.0
                     if found is not None:
@@ -490,9 +445,7 @@ def main():
                         raw[pi] = AT_DESK
                     else:
                         raw[pi] = GONE
-                if raw[pi] != GONE and not held:   # "tinut" fara detectie = nu l-am vazut de fapt
-                    # ceilalti oameni din cadru sunt sigur altcineva; exceptie: detectiile care se
-                    # suprapun mult cu persoana (pot fi dubluri ale ei, ex. corp intreg + bust)
+                if raw[pi] != GONE and not held:   
                     for tid, b, desc in dets:
                         if tid != p.track_id and seat_overlap(b, p.box) < 0.25:
                             p.not_me[tid] = desc if desc is not None else NO_DESC
@@ -525,6 +478,8 @@ def main():
                             p.away_total += dur
                             p.away_start = None
                         events.append((round(t_change, 2), p.name, p.state, r))
+                        # graficul arata momentul real al schimbarii, nu momentul confirmarii
+                        p.timeline = [(tt, r if tt >= t_change else st) for tt, st in p.timeline]
                         p.state = r
                         p.candidate_count = 0
                 p.timeline.append((t, p.state))
@@ -560,10 +515,10 @@ def main():
         if not args.no_show:
             cv2.imshow(WINDOW, out)
             key = cv2.waitKey(1) & 0xFF
-            if key in (ord("q"), 27):   # q / ESC: opreste mai devreme, dar salveaza raportul
+            if key in (ord("q"), 27):  
                 print("Oprit de utilizator.")
                 break
-            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:   # fereastra inchisa cu X
+            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:   
                 print("Fereastra inchisa.")
                 break
 
@@ -577,7 +532,6 @@ def main():
     if not args.no_show:
         cv2.destroyAllWindows()
 
-    # absente inca deschise la final
     for p in people:
         if p.away_start is not None:
             p.absences.append((round(p.away_start, 2), None, round(t_end - p.away_start, 2)))
@@ -612,7 +566,6 @@ def main():
 
 
 def state_durations(timeline, t0, t1):
-    """Cate secunde a stat persoana in fiecare stare in intervalul [t0, t1]."""
     out = {AT_DESK: 0.0, AWAY: 0.0, GONE: 0.0}
     tl = timeline + [(t1, timeline[-1][1])]
     for (a, s), (b, _) in zip(tl[:-1], tl[1:]):
@@ -623,7 +576,6 @@ def state_durations(timeline, t0, t1):
 
 
 def write_report(people, events, t_end, args, path):
-    """Raport text cu tot ce s-a afisat live pe video."""
     import datetime
     L = []
     L.append("RAPORT - PREZENTA LA BIROU (people tracking)")

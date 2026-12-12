@@ -9,6 +9,44 @@ This project tracks 6 people in an office video and measures how long each one i
 | **Yellow** box on the desk area | the person is out of the frame (+ timer)                                   |
 | **Gray** box on the desk area   | desk not identified yet (first 10 s, the person has not been detected yet) |
 
+## Example output
+
+Frames from `output/annotated.mp4`. The panel in the top-left corner shows each person's current state, total time away and number of absences. The labels are in Romanian: _la birou_ = at desk, _plecat_ = left, _lipsa_ = missing, _ascuns_ = hidden.
+
+**t = 20 s: everyone is at their desk, except P5.** The centre desk has been empty since the start, so P5's timer is running (yellow). P6 sits behind the partition in the back right: only the top of his head is visible, so he is marked "hidden" and counted as present.
+
+![Everyone at their desk except P5, whose desk is empty](docs/1_empty_desk.jpg)
+
+**t = 45 s: P4 has left her desk but is still in the frame (red).** At ~39 s she put on the yellow hoodie and walked to the centre desk. The tracker keeps following her there and her timer keeps running. P5 sat down at ~36 s and is now green.
+
+![P4 standing next to P5's desk, marked red with a running timer](docs/2_left_in_frame.jpg)
+
+**t = 53 s: P6 leaves.** He stood up at ~48 s; once visible he is tracked and re-identified while he walks towards the camera (red).
+
+![P6 walking away from his desk, marked red](docs/3_leaving.jpg)
+
+**t = 58 s: P6 is out of the frame.** His box goes back to his desk area (yellow) and the timer keeps running until he comes back, or until the video ends.
+
+![P6 out of frame, his desk area marked yellow](docs/4_out_of_frame.jpg)
+
+**Timeline** (`output/timeline.png`): the state of every person over the whole video. Green = at desk, red = left but in frame, yellow = out of frame.
+
+![Timeline of each person's state](docs/5_timeline.png)
+
+**Report** (excerpt from `output/raport.txt`):
+
+```
+Pers.  Absente  Total absent  % absent     rosu   galben
+P1           0          0.0s      0.0%     0.0s     0.0s
+P2           0          0.0s      0.0%     0.0s     0.0s
+P3           0          0.0s      0.0%     0.0s     0.0s
+P4           1         19.5s     33.5%    19.5s     0.0s
+P5           1         35.9s     61.5%     0.0s    35.9s
+P6           1          9.4s     16.1%     5.4s     4.0s
+```
+
+`Absente` = number of absences, `rosu` / `galben` = time spent red (in frame) / yellow (out of frame).
+
 ---
 
 ## 1. Install Python (if it is not installed)

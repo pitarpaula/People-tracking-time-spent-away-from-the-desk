@@ -1,10 +1,3 @@
-"""
-Alege interactiv persoanele urmarite: deseneaza cate un dreptunghi pe fiecare persoana
-asezata la birou in primul cadru (ENTER/SPACE confirma fiecare, ESC termina).
-Rezultatul se scrie in desks.json.
-
-    python select_desks.py [--video video.mp4]
-"""
 import argparse
 import json
 import os
