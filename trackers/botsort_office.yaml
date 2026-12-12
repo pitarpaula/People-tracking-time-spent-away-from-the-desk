@@ -1,0 +1,13 @@
+# BoT-SORT adaptat pentru video-ul de birou (rezolutie mica, oameni mici si partial ascunsi de monitoare).
+tracker_type: botsort
+track_high_thresh: 0.2
+track_low_thresh: 0.05
+new_track_thresh: 0.2   # persoanele din spate au scoruri mici; altfel nu primesc track
+track_buffer: 90        # ~3s: pastram track-urile pierdute (ocluzii de monitoare)
+match_thresh: 0.85
+fuse_score: True
+gmc_method: sparseOptFlow   # compensarea miscarii camerei in tracker
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: False
+model: auto
